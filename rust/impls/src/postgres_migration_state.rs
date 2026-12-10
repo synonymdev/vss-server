@@ -39,7 +39,7 @@ where
 	) -> Result<GetStoreMigrationStateResponse, VssError> {
 		validate_store_id(&request.store_id)?;
 		// Readers reject a principal they can't hold; vss_db stores user tokens the same way.
-		if user_token.is_empty() || user_token.chars().count() > 120 {
+		if user_token.is_empty() || user_token.chars().count() > 120 || user_token.contains('\0') {
 			return Err(VssError::AuthError("The user token can't own a store".to_string()));
 		}
 		let conn = self
@@ -83,6 +83,10 @@ where
 		// The table checks can't cover every rule readers enforce; never serve a state
 		// they would reject.
 		if !is_valid_committed_state(&response) {
+			eprintln!(
+				"Stored migration state of user_token {:?} store_id {:?} breaks the bitkit-migration-v1 rules",
+				response.effective_principal, response.store_id
+			);
 			return Err(internal("Stored migration state is invalid".to_string()));
 		}
 		Ok(response)
@@ -261,7 +265,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_user_token_readers_cant_hold_is_an_auth_error() {
 		let store = store("migration_state_user_token_test").await;
-		for user_token in [String::new(), "u".repeat(121)] {
+		for user_token in [String::new(), "u".repeat(121), "a\0b".to_string()] {
 			let result = store.get_store_migration_state(user_token, request("store")).await;
 			assert!(matches!(result, Err(VssError::AuthError(_))));
 		}

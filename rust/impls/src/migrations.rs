@@ -34,6 +34,10 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 	    last_updated_at TIMESTAMP WITH TIME ZONE,
 	    PRIMARY KEY (user_token, store_id, key)
 	);",
+	// Fork-only and deployed: these two entries (indexes 4 and 5) must stay here. Upstream
+	// lightningdevkit/vss-server uses indexes 4 to 6 for other statements; an upstream sync
+	// appends those after these two (they use IF EXISTS / IF NOT EXISTS, so they apply cleanly).
+	//
 	// Committed migration policy of a store (`getStoreMigrationState`). A store with no row
 	// is legacy. Only epoch 1 rows are stored; the checks keep each row a valid
 	// `bitkit-migration-v1` state.
