@@ -12,6 +12,7 @@
 #![deny(missing_docs)]
 
 mod migrations;
+mod postgres_migration_state;
 /// Contains [PostgreSQL](https://www.postgresql.org/) based backend implementation for VSS.
 pub mod postgres_store;
 

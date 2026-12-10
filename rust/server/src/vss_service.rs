@@ -9,6 +9,9 @@ use prost::Message;
 use api::auth::Authorizer;
 use api::error::VssError;
 use api::kv_store::KvStore;
+use api::migration_state::{
+	GetStoreMigrationStateRequest, GetStoreMigrationStateResponse, MigrationStateStore,
+};
 use api::types::{
 	DeleteObjectRequest, DeleteObjectResponse, ErrorCode, ErrorResponse, GetObjectRequest,
 	GetObjectResponse, ListKeyVersionsRequest, ListKeyVersionsResponse, PutObjectRequest,
@@ -21,12 +24,16 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct VssService {
 	store: Arc<dyn KvStore>,
+	migration_store: Arc<dyn MigrationStateStore>,
 	authorizer: Arc<dyn Authorizer>,
 }
 
 impl VssService {
-	pub(crate) fn new(store: Arc<dyn KvStore>, authorizer: Arc<dyn Authorizer>) -> Self {
-		Self { store, authorizer }
+	pub(crate) fn new(
+		store: Arc<dyn KvStore>, migration_store: Arc<dyn MigrationStateStore>,
+		authorizer: Arc<dyn Authorizer>,
+	) -> Self {
+		Self { store, migration_store, authorizer }
 	}
 }
 
@@ -39,6 +46,7 @@ impl Service<Request<Incoming>> for VssService {
 
 	fn call(&self, req: Request<Incoming>) -> Self::Future {
 		let store = Arc::clone(&self.store);
+		let migration_store = Arc::clone(&self.migration_store);
 		let authorizer = Arc::clone(&self.authorizer);
 		let path = req.uri().path().to_owned();
 
@@ -58,6 +66,16 @@ impl Service<Request<Incoming>> for VssService {
 				},
 				"/listKeyVersions" => {
 					handle_request(store, authorizer, req, handle_list_object_request).await
+				},
+				"/getStoreMigrationState" => {
+					handle_request(store, authorizer, req, move |_, user_token, request| {
+						handle_get_store_migration_state_request(
+							migration_store,
+							user_token,
+							request,
+						)
+					})
+					.await
 				},
 				_ => {
 					let error_msg = "Invalid request path.".as_bytes();
@@ -90,6 +108,12 @@ async fn handle_list_object_request(
 	store: Arc<dyn KvStore>, user_token: String, request: ListKeyVersionsRequest,
 ) -> Result<ListKeyVersionsResponse, VssError> {
 	store.list_key_versions(user_token, request).await
+}
+async fn handle_get_store_migration_state_request(
+	migration_store: Arc<dyn MigrationStateStore>, user_token: String,
+	request: GetStoreMigrationStateRequest,
+) -> Result<GetStoreMigrationStateResponse, VssError> {
+	migration_store.get_store_migration_state(user_token, request).await
 }
 async fn handle_request<
 	T: Message + Default,

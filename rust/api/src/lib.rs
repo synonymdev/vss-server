@@ -19,6 +19,10 @@ pub mod error;
 /// Contains [`kv_store::KvStore`] interface which needs to be implemented by every backend implementation of VSS.
 pub mod kv_store;
 
+/// Contains the `getStoreMigrationState` wire types and the
+/// [`migration_state::MigrationStateStore`] interface backends implement to serve it.
+pub mod migration_state;
+
 /// Contains request/response types generated from the API definition of VSS.
 pub mod types;
 

@@ -741,6 +741,7 @@ dependencies = [
  "chrono",
  "native-tls",
  "postgres-native-tls",
+ "prost",
  "tokio",
  "tokio-postgres",
 ]

@@ -17,3 +17,4 @@ postgres-native-tls = { version = "0.5.2", default-features = false, features = 
 [dev-dependencies]
 tokio = { version = "1.38.0", default-features = false, features = ["rt-multi-thread", "macros"] }
 api = { path = "../api", features = ["_test_utils"] }
+prost = { version = "0.11.6", default-features = false, features = ["std"] }
