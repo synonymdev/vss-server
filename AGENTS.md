@@ -47,12 +47,14 @@ cargo test --workspace
 
 ### API Contract
 
-The API is defined in `proto/vss.proto` using Protocol Buffers. Both implementations must adhere to this contract. The API exposes four operations via HTTP POST endpoints at `/vss/`:
+The API is defined in `proto/vss.proto` using Protocol Buffers. Both implementations must adhere to this contract. The API exposes four storage operations via HTTP POST endpoints at `/vss/`:
 
 - `getObject` - Retrieve a key-value pair
 - `putObjects` - Store/update key-value pairs (supports transactions)
 - `deleteObject` - Delete a key-value pair
 - `listKeyVersions` - List keys with their versions (paginated)
+
+The Rust server also serves `getStoreMigrationState`, the migration policy of a store (`bitkit-migration-v1`), from `vss_migration_state` and `vss_migration_object`. It only reads; no route commits a migration yet.
 
 ### Core Interface
 

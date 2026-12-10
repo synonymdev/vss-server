@@ -55,7 +55,7 @@ where
 	<T as MakeTlsConnect<Socket>>::TlsConnect: Send,
 	<<T as MakeTlsConnect<Socket>>::TlsConnect as TlsConnect<Socket>>::Future: Send,
 {
-	pool: Pool<PostgresConnectionManager<T>>,
+	pub(crate) pool: Pool<PostgresConnectionManager<T>>,
 }
 
 /// A postgres backend with plaintext connections to the database
@@ -113,7 +113,9 @@ where
 }
 
 #[cfg(test)]
-async fn drop_database<T>(postgres_endpoint: &str, db_name: &str, tls: T) -> Result<(), Error>
+pub(crate) async fn drop_database<T>(
+	postgres_endpoint: &str, db_name: &str, tls: T,
+) -> Result<(), Error>
 where
 	T: MakeTlsConnect<Socket> + Clone + Send + Sync + 'static,
 	T::Stream: Send + Sync,
@@ -188,7 +190,9 @@ where
 		Ok(postgres_backend)
 	}
 
-	async fn migrate_vss_database(&self, migrations: &[&str]) -> Result<(usize, usize), Error> {
+	pub(crate) async fn migrate_vss_database(
+		&self, migrations: &[&str],
+	) -> Result<(usize, usize), Error> {
 		let mut conn = self.pool.get().await.map_err(|e| {
 			Error::new(ErrorKind::Other, format!("Failed to fetch a connection from Pool: {}", e))
 		})?;

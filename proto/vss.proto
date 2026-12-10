@@ -347,3 +347,48 @@ message PlaintextBlob {
   // The version of the value. Can be used by client to verify version integrity.
   int64 version = 2;
 }
+
+// Request payload for `getStoreMigrationState`: the migration policy of one store of the
+// authenticated user.
+message GetStoreMigrationStateRequest {
+  // The store whose migration policy is read. 1 to 120 characters.
+  string store_id = 1;
+}
+
+// Archive a committed migration names.
+message MigrationArchive {
+  string key = 1;
+
+  // SHA-256 of the archive's stored ciphertext. Absent when the migration recorded that
+  // no archive object exists.
+  optional bytes ciphertext_sha256 = 2;
+}
+
+// An object a committed migration references by key and ciphertext digest.
+message MigrationObject {
+  string key = 1;
+
+  // SHA-256 of the object's stored ciphertext.
+  bytes ciphertext_sha256 = 2;
+}
+
+// Server response for `getStoreMigrationState`.
+//
+// A legacy store (no migration record) has `epoch` 0 and fields 2 to 7 empty. A committed
+// migration has `epoch` 1, `required_protocol` "bitkit-migration-v1", a lowercase UUID
+// `migration_id`, a 32-byte `proposal_sha256` and at most 32 distinct `objects`.
+message GetStoreMigrationStateResponse {
+  int64 epoch = 1;
+  string required_protocol = 2;
+  string migration_id = 3;
+  bytes proposal_sha256 = 4;
+  MigrationArchive archive = 5;
+  MigrationObject initial_head = 6;
+  repeated MigrationObject objects = 7;
+
+  // The authenticated user token the state belongs to.
+  string effective_principal = 8;
+
+  // The store the state belongs to, as requested.
+  string store_id = 9;
+}

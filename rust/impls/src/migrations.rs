@@ -34,6 +34,35 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 	    last_updated_at TIMESTAMP WITH TIME ZONE,
 	    PRIMARY KEY (user_token, store_id, key)
 	);",
+	// Committed migration policy of a store (`getStoreMigrationState`). A store with no row
+	// is legacy. Only epoch 1 rows are stored; the checks keep each row a valid
+	// `bitkit-migration-v1` state.
+	"CREATE TABLE vss_migration_state (
+	    user_token character varying(120) NOT NULL CHECK (user_token <> ''),
+	    store_id character varying(120) NOT NULL CHECK (store_id <> ''),
+	    epoch bigint NOT NULL CHECK (epoch = 1),
+	    required_protocol text NOT NULL CHECK (required_protocol = 'bitkit-migration-v1'),
+	    migration_id uuid NOT NULL,
+	    proposal_sha256 bytea NOT NULL CHECK (octet_length(proposal_sha256) = 32),
+	    archive_key character varying(600) NULL CHECK (archive_key <> ''),
+	    archive_ciphertext_sha256 bytea NULL CHECK (octet_length(archive_ciphertext_sha256) = 32),
+	    initial_head_key character varying(600) NULL CHECK (initial_head_key <> ''),
+	    initial_head_ciphertext_sha256 bytea NULL CHECK (octet_length(initial_head_ciphertext_sha256) = 32),
+	    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+	    CHECK (archive_key IS NOT NULL OR archive_ciphertext_sha256 IS NULL),
+	    CHECK ((initial_head_key IS NULL) = (initial_head_ciphertext_sha256 IS NULL)),
+	    CHECK (archive_key <> initial_head_key),
+	    PRIMARY KEY (user_token, store_id)
+	);",
+	// Component objects of a committed migration, keyed like `vss_db`.
+	"CREATE TABLE vss_migration_object (
+	    user_token character varying(120) NOT NULL,
+	    store_id character varying(120) NOT NULL,
+	    key character varying(600) NOT NULL CHECK (key <> ''),
+	    ciphertext_sha256 bytea NOT NULL CHECK (octet_length(ciphertext_sha256) = 32),
+	    PRIMARY KEY (user_token, store_id, key),
+	    FOREIGN KEY (user_token, store_id) REFERENCES vss_migration_state (user_token, store_id) ON DELETE CASCADE
+	);",
 ];
 #[cfg(test)]
 pub(crate) const DUMMY_MIGRATION: &str = "SELECT 1 WHERE FALSE;";

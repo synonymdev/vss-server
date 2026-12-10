@@ -20,6 +20,7 @@ use hyper_util::rt::TokioIo;
 use crate::vss_service::VssService;
 use api::auth::Authorizer;
 use api::kv_store::KvStore;
+use api::migration_state::MigrationStateStore;
 use auth_impls::JWTAuthorizer;
 use impls::postgres_store::{Certificate, PostgresPlaintextBackend, PostgresTlsBackend};
 use jsonwebtoken::DecodingKey;
@@ -82,7 +83,7 @@ fn main() {
 		let endpoint = postgresql_config.to_postgresql_endpoint();
 		let db_name =
 			postgresql_config.database.as_ref().expect("Database name must be defined");
-		let store: Arc<dyn KvStore> = if let Some(tls_config) = postgresql_config.tls {
+		let (store, migration_store): (Arc<dyn KvStore>, Arc<dyn MigrationStateStore>) = if let Some(tls_config) = postgresql_config.tls {
 			let additional_certificate = tls_config.ca_file.as_deref().map(|file| {
 				let certificate = match std::fs::read(file) {
 					Ok(cert) => cert,
@@ -107,7 +108,8 @@ fn main() {
 						std::process::exit(-1);
 					},
 				};
-			Arc::new(postgres_tls_backend)
+			let backend = Arc::new(postgres_tls_backend);
+			(backend.clone(), backend)
 		} else {
 			let postgres_plaintext_backend =
 				match PostgresPlaintextBackend::new(&endpoint, db_name).await {
@@ -117,7 +119,8 @@ fn main() {
 						std::process::exit(-1);
 					},
 				};
-			Arc::new(postgres_plaintext_backend)
+			let backend = Arc::new(postgres_plaintext_backend);
+			(backend.clone(), backend)
 		};
 		println!("Connected to PostgreSQL backend with DSN: {}/{}", endpoint, db_name);
 		let rest_svc_listener =
@@ -129,7 +132,11 @@ fn main() {
 					match res {
 						Ok((stream, _)) => {
 							let io_stream = TokioIo::new(stream);
-							let vss_service = VssService::new(Arc::clone(&store), Arc::clone(&authorizer));
+							let vss_service = VssService::new(
+								Arc::clone(&store),
+								Arc::clone(&migration_store),
+								Arc::clone(&authorizer),
+							);
 							runtime.spawn(async move {
 								if let Err(err) = http1::Builder::new().serve_connection(io_stream, vss_service).await {
 									eprintln!("Failed to serve connection: {}", err);
