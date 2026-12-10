@@ -51,7 +51,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 	    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 	    CHECK (archive_key IS NOT NULL OR archive_ciphertext_sha256 IS NULL),
 	    CHECK ((initial_head_key IS NULL) = (initial_head_ciphertext_sha256 IS NULL)),
-	    CHECK (archive_key IS DISTINCT FROM initial_head_key),
+	    CHECK (archive_key <> initial_head_key),
 	    PRIMARY KEY (user_token, store_id)
 	);",
 	// Component objects of a committed migration, keyed like `vss_db`.

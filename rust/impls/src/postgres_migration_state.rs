@@ -38,6 +38,10 @@ where
 		&self, user_token: String, request: GetStoreMigrationStateRequest,
 	) -> Result<GetStoreMigrationStateResponse, VssError> {
 		validate_store_id(&request.store_id)?;
+		// Readers reject a principal they can't hold; vss_db stores user tokens the same way.
+		if user_token.is_empty() || user_token.chars().count() > 120 {
+			return Err(VssError::AuthError("The user token can't own a store".to_string()));
+		}
 		let conn = self
 			.pool
 			.get()
@@ -236,10 +240,38 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn an_ldk_only_migration_without_archive_or_head_is_served() {
+		let store = store("migration_state_ldk_only_test").await;
+		let conn = store.pool.get().await.unwrap();
+		conn.execute(
+			"INSERT INTO vss_migration_state (user_token, store_id, epoch, required_protocol, migration_id, proposal_sha256)
+			VALUES ('user', 'store', 1, 'bitkit-migration-v1', $1::text::uuid, $2)",
+			&[&MIGRATION_ID, &vec![1u8; 32]],
+		)
+		.await
+		.unwrap();
+		drop(conn);
+
+		let state = store.get_store_migration_state("user".into(), request("store")).await.unwrap();
+		assert_eq!(state.epoch, 1);
+		assert_eq!((state.archive, state.initial_head), (None, None));
+		assert!(state.objects.is_empty());
+	}
+
+	#[tokio::test]
+	async fn a_user_token_readers_cant_hold_is_an_auth_error() {
+		let store = store("migration_state_user_token_test").await;
+		for user_token in [String::new(), "u".repeat(121)] {
+			let result = store.get_store_migration_state(user_token, request("store")).await;
+			assert!(matches!(result, Err(VssError::AuthError(_))));
+		}
+	}
+
+	#[tokio::test]
 	async fn an_empty_or_overlong_store_id_is_an_invalid_request() {
 		let db_name = "migration_state_store_id_test";
 		let store = store(db_name).await;
-		for store_id in [String::new(), "s".repeat(121)] {
+		for store_id in [String::new(), "s".repeat(121), "a\0b".to_string()] {
 			let result = store.get_store_migration_state("user".into(), request(&store_id)).await;
 			assert!(matches!(result, Err(VssError::InvalidRequestError(_))));
 		}

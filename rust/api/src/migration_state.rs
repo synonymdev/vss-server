@@ -89,9 +89,12 @@ pub trait MigrationStateStore: Send + Sync {
 
 /// Rejects a `store_id` a migration state read can't belong to.
 pub fn validate_store_id(store_id: &str) -> Result<(), VssError> {
-	if store_id.is_empty() || store_id.chars().count() > MAX_STORE_ID_LENGTH {
+	if store_id.is_empty()
+		|| store_id.chars().count() > MAX_STORE_ID_LENGTH
+		|| store_id.contains('\0')
+	{
 		return Err(VssError::InvalidRequestError(format!(
-			"store_id must be 1 to {} characters",
+			"store_id must be 1 to {} characters, with no NUL",
 			MAX_STORE_ID_LENGTH
 		)));
 	}
