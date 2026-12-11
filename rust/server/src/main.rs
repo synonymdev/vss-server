@@ -83,7 +83,8 @@ fn main() {
 		let endpoint = postgresql_config.to_postgresql_endpoint();
 		let db_name =
 			postgresql_config.database.as_ref().expect("Database name must be defined");
-		let (store, migration_store): (Arc<dyn KvStore>, Arc<dyn MigrationStateStore>) = if let Some(tls_config) = postgresql_config.tls {
+		type Stores = (Arc<dyn KvStore>, Arc<dyn MigrationStateStore>);
+		let (store, migration_store): Stores = if let Some(tls_config) = postgresql_config.tls {
 			let additional_certificate = tls_config.ca_file.as_deref().map(|file| {
 				let certificate = match std::fs::read(file) {
 					Ok(cert) => cert,
