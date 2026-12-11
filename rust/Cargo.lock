@@ -742,6 +742,7 @@ dependencies = [
  "native-tls",
  "postgres-native-tls",
  "prost",
+ "sha2",
  "tokio",
  "tokio-postgres",
 ]
