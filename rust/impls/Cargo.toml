@@ -12,6 +12,7 @@ bb8-postgres = "0.7"
 bytes = "1.4.0"
 tokio = { version = "1.38.0", default-features = false }
 native-tls = { version = "0.2.14", default-features = false }
+sha2 = "0.10"
 postgres-native-tls = { version = "0.5.2", default-features = false, features = ["runtime"] }
 
 [dev-dependencies]

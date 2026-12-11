@@ -16,7 +16,7 @@ use postgres_native_tls::MakeTlsConnector;
 use std::cmp::min;
 use std::io::{self, Error, ErrorKind};
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
-use tokio_postgres::{error, Client, NoTls, Socket, Transaction};
+use tokio_postgres::{Client, IsolationLevel, NoTls, Socket, Transaction};
 
 pub use native_tls::Certificate;
 
@@ -103,10 +103,18 @@ where
 	})?;
 	if num_rows == 0 {
 		let stmt = format!("{} {};", INIT_DB_CMD, db_name);
-		client.execute(&stmt, &[]).await.map_err(|e| {
-			Error::new(ErrorKind::Other, format!("Failed to create database {}: {}", db_name, e))
-		})?;
-		println!("Created database {}", db_name);
+		match client.execute(&stmt, &[]).await {
+			Ok(_) => println!("Created database {}", db_name),
+			// Another replica starting at the same time created it first.
+			Err(_) if client.execute(CHECK_DB_STMT, &[&db_name]).await.map_or(false, |n| n > 0) => {
+			},
+			Err(e) => {
+				return Err(Error::new(
+					ErrorKind::Other,
+					format!("Failed to create database {}: {}", db_name, e),
+				))
+			},
+		}
 	}
 
 	Ok(())
@@ -197,29 +205,41 @@ where
 			Error::new(ErrorKind::Other, format!("Failed to fetch a connection from Pool: {}", e))
 		})?;
 
-		// Get the next migration to be applied.
-		let migration_start = match conn.query_one(GET_VERSION_STMT, &[]).await {
-			Ok(row) => {
-				let i: i32 = row.get(DB_VERSION_COLUMN);
-				usize::try_from(i).expect("The column should always contain unsigned integers")
-			},
-			Err(e) => {
-				// If the table is not defined, start at migration 0
-				if let Some(&error::SqlState::UNDEFINED_TABLE) = e.code() {
-					0
-				} else {
-					return Err(Error::new(
-						ErrorKind::Other,
-						format!("Failed to query the version of the database schema: {}", e),
-					));
-				}
-			},
-		};
-
+		// Read committed, so the version read after the lock wait sees what the replica
+		// holding the lock committed, whatever the server's default isolation level.
 		let tx = conn
-			.transaction()
+			.build_transaction()
+			.isolation_level(IsolationLevel::ReadCommitted)
+			.start()
 			.await
 			.map_err(|e| Error::new(ErrorKind::Other, format!("Transaction start error: {}", e)))?;
+
+		// Replicas starting together queue here until the first one commits, then read the
+		// version it wrote. The lock is released when the transaction ends.
+		tx.execute(MIGRATION_LOCK_STMT, &[&MIGRATION_LOCK_KEY]).await.map_err(|e| {
+			Error::new(ErrorKind::Other, format!("Failed to take the migration lock: {}", e))
+		})?;
+
+		// Get the next migration to be applied: 0 when the version table doesn't exist yet.
+		let has_version_table: bool = tx
+			.query_one(HAS_VERSION_TABLE_STMT, &[])
+			.await
+			.map_err(|e| {
+				Error::new(ErrorKind::Other, format!("Failed to look up the version table: {}", e))
+			})?
+			.get(0);
+		let migration_start = if has_version_table {
+			let row = tx.query_one(GET_VERSION_STMT, &[]).await.map_err(|e| {
+				Error::new(
+					ErrorKind::Other,
+					format!("Failed to query the version of the database schema: {}", e),
+				)
+			})?;
+			let i: i32 = row.get(DB_VERSION_COLUMN);
+			usize::try_from(i).expect("The column should always contain unsigned integers")
+		} else {
+			0
+		};
 
 		if migration_start == migrations.len() {
 			// No migrations needed, we are done
@@ -678,6 +698,27 @@ mod tests {
 		assert_eq!(store.get_schema_version().await, MIGRATIONS_END);
 		store
 	});
+
+	#[tokio::test]
+	async fn concurrent_replicas_apply_migrations_once() {
+		let db_name = "concurrent_replicas_apply_migrations_once_test";
+		let _ = drop_database(POSTGRES_ENDPOINT, db_name, NoTls).await;
+		// Two replicas find no database on their first start.
+		let (a, b) = tokio::join!(
+			PostgresPlaintextBackend::new(POSTGRES_ENDPOINT, db_name),
+			PostgresPlaintextBackend::new(POSTGRES_ENDPOINT, db_name)
+		);
+		let (store, other) = (a.unwrap(), b.unwrap());
+		let (a, b) = tokio::join!(
+			store.migrate_vss_database(MIGRATIONS),
+			other.migrate_vss_database(MIGRATIONS)
+		);
+		let mut starts = [a.unwrap(), b.unwrap()];
+		starts.sort();
+		assert_eq!(starts, [(MIGRATIONS_START, MIGRATIONS_END), (MIGRATIONS_END, MIGRATIONS_END)]);
+		assert_eq!(store.get_upgrades_list().await, [MIGRATIONS_START]);
+		assert_eq!(store.get_schema_version().await, MIGRATIONS_END);
+	}
 
 	#[tokio::test]
 	#[should_panic(expected = "We do not allow downgrades")]

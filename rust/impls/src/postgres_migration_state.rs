@@ -7,9 +7,16 @@ use api::migration_state::{
 	MigrationArchive, MigrationObject, MigrationStateStore, MIGRATION_PROTOCOL,
 };
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres::Socket;
+
+/// First 8 bytes of the identifier's SHA-256, in hex: enough to find its row, without
+/// putting the identifier in logs.
+fn log_id(id: &str) -> String {
+	Sha256::digest(id.as_bytes())[..8].iter().map(|b| format!("{:02x}", b)).collect()
+}
 
 /// Most component objects one migration state may reference.
 const MAX_MIGRATION_OBJECTS: usize = 32;
@@ -83,9 +90,12 @@ where
 		// The table checks can't cover every rule readers enforce; never serve a state
 		// they would reject.
 		if !is_valid_committed_state(&response) {
+			// Identifiers are logged hashed. Find the row with
+			// `WHERE left(encode(sha256(convert_to(user_token, 'UTF8')), 'hex'), 16) = '<prefix>'`.
 			eprintln!(
-				"Stored migration state of user_token {:?} store_id {:?} breaks the bitkit-migration-v1 rules",
-				response.effective_principal, response.store_id
+				"Stored migration state of user_token sha256 {} store_id sha256 {} breaks the bitkit-migration-v1 rules",
+				log_id(&response.effective_principal),
+				log_id(&response.store_id)
 			);
 			return Err(internal("Stored migration state is invalid".to_string()));
 		}
@@ -269,6 +279,18 @@ mod tests {
 			let result = store.get_store_migration_state(user_token, request("store")).await;
 			assert!(matches!(result, Err(VssError::AuthError(_))));
 		}
+	}
+
+	#[tokio::test]
+	async fn the_logged_hash_matches_the_documented_query() {
+		assert_eq!(log_id("abc"), "ba7816bf8f01cfea");
+		let store = store("logged_hash_query_test").await;
+		let conn = store.pool.get().await.unwrap();
+		let row = conn
+			.query_one("SELECT left(encode(sha256(convert_to($1, 'UTF8')), 'hex'), 16)", &[&"üser"])
+			.await
+			.unwrap();
+		assert_eq!(row.get::<_, String>(0), log_id("üser"));
 	}
 
 	#[tokio::test]

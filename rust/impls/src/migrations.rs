@@ -6,6 +6,10 @@ pub(crate) const CHECK_DB_STMT: &str = "SELECT 1 FROM pg_database WHERE datname 
 pub(crate) const INIT_DB_CMD: &str = "CREATE DATABASE";
 #[cfg(test)]
 pub(crate) const DROP_DB_CMD: &str = "DROP DATABASE";
+/// Advisory lock key held while migrations run, so concurrent replicas apply them once.
+pub(crate) const MIGRATION_LOCK_KEY: i64 = 0x7673_735f_6d69_6772; // "vss_migr"
+pub(crate) const MIGRATION_LOCK_STMT: &str = "SELECT pg_advisory_xact_lock($1);";
+pub(crate) const HAS_VERSION_TABLE_STMT: &str = "SELECT to_regclass('vss_db_version') IS NOT NULL;";
 pub(crate) const GET_VERSION_STMT: &str = "SELECT db_version FROM vss_db_version;";
 pub(crate) const UPDATE_VERSION_STMT: &str = "UPDATE vss_db_version SET db_version=$1;";
 pub(crate) const LOG_MIGRATION_STMT: &str = "INSERT INTO vss_db_upgrades VALUES($1);";
