@@ -84,6 +84,23 @@ where
 	Ok(client)
 }
 
+/// Creates `db_name`, also succeeding when another replica starting at the same time
+/// created it after this one checked for it.
+async fn create_database(client: &Client, db_name: &str) -> Result<(), Error> {
+	let stmt = format!("{} {};", INIT_DB_CMD, db_name);
+	match client.execute(&stmt, &[]).await {
+		Ok(_) => println!("Created database {}", db_name),
+		Err(_) if client.execute(CHECK_DB_STMT, &[&db_name]).await.map_or(false, |n| n > 0) => {},
+		Err(e) => {
+			return Err(Error::new(
+				ErrorKind::Other,
+				format!("Failed to create database {}: {}", db_name, e),
+			))
+		},
+	}
+	Ok(())
+}
+
 async fn initialize_vss_database<T>(
 	postgres_endpoint: &str, db_name: &str, tls: T,
 ) -> Result<(), Error>
@@ -102,19 +119,7 @@ where
 		)
 	})?;
 	if num_rows == 0 {
-		let stmt = format!("{} {};", INIT_DB_CMD, db_name);
-		match client.execute(&stmt, &[]).await {
-			Ok(_) => println!("Created database {}", db_name),
-			// Another replica starting at the same time created it first.
-			Err(_) if client.execute(CHECK_DB_STMT, &[&db_name]).await.map_or(false, |n| n > 0) => {
-			},
-			Err(e) => {
-				return Err(Error::new(
-					ErrorKind::Other,
-					format!("Failed to create database {}: {}", db_name, e),
-				))
-			},
-		}
+		create_database(&client, db_name).await?;
 	}
 
 	Ok(())
@@ -666,7 +671,9 @@ where
 
 #[cfg(test)]
 mod tests {
-	use super::{drop_database, DUMMY_MIGRATION, MIGRATIONS};
+	use super::{
+		create_database, drop_database, make_postgres_db_connection, DUMMY_MIGRATION, MIGRATIONS,
+	};
 	use crate::postgres_store::PostgresPlaintextBackend;
 	use api::define_kv_store_tests;
 	use tokio::sync::OnceCell;
@@ -709,6 +716,15 @@ mod tests {
 			PostgresPlaintextBackend::new(POSTGRES_ENDPOINT, db_name)
 		);
 		let (store, other) = (a.unwrap(), b.unwrap());
+		// The upgrade must not depend on the server's default isolation level.
+		let admin = make_postgres_db_connection(POSTGRES_ENDPOINT, NoTls).await.unwrap();
+		admin
+			.batch_execute(&format!(
+				"ALTER DATABASE {} SET default_transaction_isolation = 'repeatable read';",
+				db_name
+			))
+			.await
+			.unwrap();
 		let (a, b) = tokio::join!(
 			store.migrate_vss_database(MIGRATIONS),
 			other.migrate_vss_database(MIGRATIONS)
@@ -718,6 +734,18 @@ mod tests {
 		assert_eq!(starts, [(MIGRATIONS_START, MIGRATIONS_END), (MIGRATIONS_END, MIGRATIONS_END)]);
 		assert_eq!(store.get_upgrades_list().await, [MIGRATIONS_START]);
 		assert_eq!(store.get_schema_version().await, MIGRATIONS_END);
+	}
+
+	#[tokio::test]
+	async fn creating_a_database_another_replica_created_succeeds() {
+		let db_name = "create_existing_database_test";
+		let _ = drop_database(POSTGRES_ENDPOINT, db_name, NoTls).await;
+		let admin = make_postgres_db_connection(POSTGRES_ENDPOINT, NoTls).await.unwrap();
+		create_database(&admin, db_name).await.unwrap();
+		// Another replica created it between this one's check and its CREATE DATABASE.
+		create_database(&admin, db_name).await.unwrap();
+		// A failure that leaves no database stays an error.
+		assert!(create_database(&admin, "not a valid name").await.is_err());
 	}
 
 	#[tokio::test]

@@ -91,7 +91,8 @@ where
 		// they would reject.
 		if !is_valid_committed_state(&response) {
 			// Identifiers are logged hashed. Find the row with
-			// `WHERE left(encode(sha256(convert_to(user_token, 'UTF8')), 'hex'), 16) = '<prefix>'`.
+			// `WHERE left(encode(sha256(convert_to(user_token, 'UTF8')), 'hex'), 16) = '<user prefix>'
+			// AND left(encode(sha256(convert_to(store_id, 'UTF8')), 'hex'), 16) = '<store prefix>'`.
 			eprintln!(
 				"Stored migration state of user_token sha256 {} store_id sha256 {} breaks the bitkit-migration-v1 rules",
 				log_id(&response.effective_principal),
