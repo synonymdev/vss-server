@@ -105,9 +105,9 @@ pub(crate) fn log_location(endpoint: &str, database: &str) -> String {
 	format!("{}/{}", address, database)
 }
 
-/// The env var, when set, wins over the TOML value.
+/// The env var, when set to a name, wins over the TOML value; a blank one is ignored.
 fn database_name(env: Option<String>, toml: Option<&String>) -> Option<String> {
-	env.or_else(|| toml.cloned())
+	env.filter(|name| !name.trim().is_empty()).or_else(|| toml.cloned())
 }
 
 pub(crate) fn load_config(config_path: &str) -> Result<Config, Box<dyn std::error::Error>> {
@@ -125,6 +125,7 @@ mod tests {
 		let toml = "postgres".to_string();
 		assert_eq!(database_name(Some("vss".into()), Some(&toml)), Some("vss".into()));
 		assert_eq!(database_name(None, Some(&toml)), Some("postgres".into()));
+		assert_eq!(database_name(Some(" ".into()), Some(&toml)), Some("postgres".into()));
 		assert_eq!(database_name(Some("vss".into()), None), Some("vss".into()));
 		assert_eq!(database_name(None, None), None);
 	}
