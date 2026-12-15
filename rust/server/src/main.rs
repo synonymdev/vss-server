@@ -81,8 +81,7 @@ fn main() {
 		let postgresql_config =
 			config.postgresql_config.expect("PostgreSQLConfig must be defined in config file.");
 		let endpoint = postgresql_config.to_postgresql_endpoint();
-		let db_name =
-			postgresql_config.database.as_ref().expect("Database name must be defined");
+		let db_name = &postgresql_config.get_database();
 		type Stores = (Arc<dyn KvStore>, Arc<dyn MigrationStateStore>);
 		let (store, migration_store): Stores = if let Some(tls_config) = postgresql_config.tls {
 			let additional_certificate = tls_config.ca_file.as_deref().map(|file| {
@@ -123,7 +122,10 @@ fn main() {
 			let backend = Arc::new(postgres_plaintext_backend);
 			(backend.clone(), backend)
 		};
-		println!("Connected to PostgreSQL backend with DSN: {}/{}", endpoint, db_name);
+		println!(
+			"Connected to PostgreSQL backend at {}",
+			util::config::log_location(&endpoint, db_name)
+		);
 		let rest_svc_listener =
 			TcpListener::bind(&addr).await.expect("Failed to bind listening port");
 		println!("Listening for incoming connections on {}", addr);
